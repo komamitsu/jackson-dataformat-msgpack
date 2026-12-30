@@ -358,6 +358,33 @@ public class MessagePackGenerator
         return writeString(String.valueOf(c));
     }
 
+    // MessagePack has no way to embed unencoded text, so writeRaw() already writes a complete
+    // string value. The inherited writeRawValue() methods count a value and then call
+    // writeRaw(), which would count it again, so they are replaced rather than reused.
+    @Override
+    public JsonGenerator writeRawValue(String text) throws JacksonException
+    {
+        return writeRaw(text);
+    }
+
+    @Override
+    public JsonGenerator writeRawValue(String text, int offset, int len) throws JacksonException
+    {
+        return writeRaw(text, offset, len);
+    }
+
+    @Override
+    public JsonGenerator writeRawValue(char[] text, int offset, int len) throws JacksonException
+    {
+        return writeRaw(text, offset, len);
+    }
+
+    @Override
+    public JsonGenerator writeRawValue(SerializableString text) throws JacksonException
+    {
+        return writeRaw(text);
+    }
+
     @Override
     public JsonGenerator writeBinary(Base64Variant b64variant, byte[] data, int offset, int len) throws JacksonException
     {

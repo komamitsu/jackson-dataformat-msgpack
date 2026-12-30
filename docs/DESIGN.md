@@ -445,6 +445,8 @@ fields above 999999999 are rejected instead of being folded into the seconds.
   `TimestampExtensionModule` maps `Instant`.
 - **Other extension types**: `MessagePackExtensionType` (type byte plus payload), with
   `ExtensionTypeCustomDeserializers` for turning a type into a Java object on read.
+- **Raw values**: MessagePack has no unencoded text to embed, so `writeRaw`, `writeRawValue`
+  and `@JsonRawValue` write a string.
 - **Null arguments**: `writeString(null)`, `writeNumber((BigInteger) null)` and the like
   write nil, as Jackson's own generators do.
 - **Duplicate keys**: `STRICT_DUPLICATE_DETECTION` uses Jackson's `DupDetector` for names.
