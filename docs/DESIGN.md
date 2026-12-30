@@ -423,7 +423,10 @@ read of the same POJO (`jmh/results/2026-09-20-stage-d-name-canonicalization.md`
 | `maxNestingDepth` (write) | in `writeStartArray`/`writeStartObject`, before the context or the count is touched |
 | `maxNumberLength` | not applicable, MessagePack numbers are fixed-size |
 
-Rules the reader follows: a declared length is checked before allocating for it; a declared
+Rules the reader follows: a declared length is checked before allocating for it; a payload
+from a stream over 256 KB gets its full size at once only if the stream reports that much as
+`available()`, and otherwise an array that starts at 256 KB and doubles as data arrives, so a
+short input cannot claim more memory than that; a declared
 container count is never used to pre-size anything (a 5-byte input can claim 2^31 elements);
 the reserved format byte 0xc1 and any format in the wrong position (a container as a key)
 are reported as `StreamReadException`, never as an unchecked exception. Timestamp nanosecond
