@@ -16,6 +16,7 @@
 package org.komamitsu.jackson.dataformat.msgpack;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonRawValue;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 import tools.jackson.core.JsonToken;
@@ -24,6 +25,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.ObjectReadContext;
 import tools.jackson.core.ObjectWriteContext;
 import tools.jackson.core.exc.StreamWriteException;
+import tools.jackson.core.io.SerializedString;
 import tools.jackson.core.StreamWriteFeature;
 import tools.jackson.core.TokenStreamContext;
 import tools.jackson.core.type.TypeReference;
@@ -49,6 +51,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -69,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.hamcrest.MatcherAssert.assertThat;
 
 public class MessagePackGeneratorTest
@@ -1359,6 +1363,96 @@ public class MessagePackGeneratorTest
             assertEquals(Collections.singletonList(1), list);
             Map<String, String> map = mapper.readValue(parser, new TypeReference<Map<String, String>>() {});
             assertEquals(Collections.singletonMap("key", "value"), map);
+        }
+    }
+
+    // A raw value is one element. Counting it twice would write a header that claims more
+    // elements than follow.
+    @Test
+    public void rawValuesAreCountedOnceInAnArray()
+    {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (JsonGenerator gen = new MessagePackFactory().createGenerator(ObjectWriteContext.empty(), out)) {
+            gen.writeStartArray();
+            gen.writeRawValue("a");
+            gen.writeRawValue("XbX", 1, 1);
+            gen.writeRawValue(new char[] {'X', 'c', 'X'}, 1, 1);
+            gen.writeRawValue(new SerializedString("d"));
+            gen.writeEndArray();
+        }
+        assertArrayEquals(
+                new byte[] {(byte) 0x94, (byte) 0xa1, 'a', (byte) 0xa1, 'b', (byte) 0xa1, 'c', (byte) 0xa1, 'd'},
+                out.toByteArray());
+    }
+
+    public static class RawValuePojo
+    {
+        @JsonRawValue
+        public String raw = "[1, 2]";
+        @JsonProperty
+        public int next = 7;
+    }
+
+    @Test
+    public void aRawValuePropertyIsWrittenAsAString() throws IOException
+    {
+        ObjectMapper mapper = new MessagePackMapper();
+        Map<String, Object> result = mapper.readValue(mapper.writeValueAsBytes(new RawValuePojo()),
+                new TypeReference<Map<String, Object>>() {});
+        assertEquals(Map.of("raw", "[1, 2]", "next", 7), result);
+    }
+
+    @Test
+    public void aRawValueIsRejectedWhereANameIsExpected()
+    {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (JsonGenerator gen = new MessagePackFactory().createGenerator(ObjectWriteContext.empty(), out)) {
+            gen.writeStartObject();
+            assertThrows(StreamWriteException.class, () -> gen.writeRawValue("a"));
+            gen.writeEndObject();
+        }
+        assertArrayEquals(new byte[] {(byte) 0x80}, out.toByteArray());
+    }
+
+    // A few characters can spell a number with hundreds of millions of digits. They must not
+    // be expanded only to find that the number fits no MessagePack type.
+    @Test
+    public void aBigDecimalWithAHugeExponentIsHandledWithoutExpandingIt()
+    {
+        ObjectMapper mapper = new MessagePackMapper();
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            for (String text : new String[] {"1E+300000000", "-1E+300000000", "1E-300000000", "-1E-300000000"}) {
+                assertThrows(IllegalArgumentException.class, () -> mapper.writeValueAsBytes(new BigDecimal(text)), text);
+            }
+            assertArrayEquals(new byte[] {0}, mapper.writeValueAsBytes(new BigDecimal("0E+300000000")));
+            assertArrayEquals(new byte[] {0}, mapper.writeValueAsBytes(new BigDecimal("0E-300000000")));
+        });
+    }
+
+    // The digit count only rules integers out. Around the largest one, 2^64-1 with 20 digits,
+    // the exact range check still decides.
+    @Test
+    public void aBigDecimalIsAnIntegerExactlyWhenItFitsOne() throws IOException
+    {
+        ObjectMapper mapper = new MessagePackMapper();
+        String[] integers = {
+                "0", "0.00", "1.00", "-1", "1E+19", "18446744073709551615", "18446744073709551615.000", "-9223372036854775808",
+        };
+        for (String text : integers) {
+            BigDecimal value = new BigDecimal(text);
+            try (MessageUnpacker unpacker = MessagePack.newDefaultUnpacker(mapper.writeValueAsBytes(value))) {
+                assertEquals(value.toBigIntegerExact(), unpacker.unpackBigInteger(), text);
+            }
+        }
+        // Not an integer that fits, but exact as a double.
+        for (String text : new String[] {"0.5", "-0.001", "1E+20", "-1E+19", "1E+300", "1E-300"}) {
+            try (MessageUnpacker unpacker = MessagePack.newDefaultUnpacker(mapper.writeValueAsBytes(new BigDecimal(text)))) {
+                assertEquals(org.msgpack.core.MessageFormat.FLOAT64, unpacker.getNextFormat(), text);
+                assertEquals(Double.parseDouble(text), unpacker.unpackDouble(), text);
+            }
+        }
+        for (String text : new String[] {"18446744073709551616", "-9223372036854775809"}) {
+            assertThrows(IllegalArgumentException.class, () -> mapper.writeValueAsBytes(new BigDecimal(text)), text);
         }
     }
 }

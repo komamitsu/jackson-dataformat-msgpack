@@ -15,6 +15,7 @@
 //
 package org.komamitsu.jackson.dataformat.msgpack;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,9 +25,12 @@ import org.msgpack.core.MessageUnpacker;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class TimestampExtensionModuleTest
 {
@@ -213,5 +217,30 @@ public class TimestampExtensionModuleTest
 
         SingleInstant deserialized = objectMapper.readValue(bytes, SingleInstant.class);
         assertEquals(instant, deserialized.instant);
+    }
+
+    private static byte[] timestamp96(long epochSecond)
+    {
+        // ext8, 12 bytes, type -1, then 32-bit nanoseconds and 64-bit seconds.
+        return ByteBuffer.allocate(15)
+                .put((byte) 0xc7).put((byte) 12).put((byte) -1)
+                .putInt(0).putLong(epochSecond)
+                .array();
+    }
+
+    // The wire format has room for far more seconds than an Instant can hold. Such a value is
+    // bad input, so it must be reported as a JacksonException also when it is the root value.
+    @Test
+    public void aTimestampBeyondTheRangeOfInstantIsReportedAsBadInput()
+    {
+        long max = Instant.MAX.getEpochSecond();
+        long min = Instant.MIN.getEpochSecond();
+        assertEquals(Instant.ofEpochSecond(max), objectMapper.readValue(timestamp96(max), Instant.class));
+        assertEquals(Instant.ofEpochSecond(min), objectMapper.readValue(timestamp96(min), Instant.class));
+        for (long seconds : new long[] {max + 1, min - 1, Long.MAX_VALUE, Long.MIN_VALUE}) {
+            JacksonException e = assertThrows(JacksonException.class,
+                    () -> objectMapper.readValue(timestamp96(seconds), Instant.class));
+            assertTrue(e.getMessage().contains("Timestamp seconds out of range: " + seconds), e.getMessage());
+        }
     }
 }

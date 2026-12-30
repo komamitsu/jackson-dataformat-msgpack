@@ -423,11 +423,15 @@ read of the same POJO (`jmh/results/2026-09-20-stage-d-name-canonicalization.md`
 | `maxNestingDepth` (write) | in `writeStartArray`/`writeStartObject`, before the context or the count is touched |
 | `maxNumberLength` | not applicable, MessagePack numbers are fixed-size |
 
-Rules the reader follows: a declared length is checked before allocating for it; a declared
+Rules the reader follows: a declared length is checked before allocating for it; a payload
+from a stream over 256 KB gets its full size at once only if the stream reports that much as
+`available()`, and otherwise an array that starts at 256 KB and doubles as data arrives, so a
+short input cannot claim more memory than that; a declared
 container count is never used to pre-size anything (a 5-byte input can claim 2^31 elements);
 the reserved format byte 0xc1 and any format in the wrong position (a container as a key)
 are reported as `StreamReadException`, never as an unchecked exception. Timestamp nanosecond
-fields above 999999999 are rejected instead of being folded into the seconds.
+fields above 999999999 are rejected instead of being folded into the seconds, and so are
+seconds beyond the range of `Instant`.
 `HostileInputTest` pins these.
 
 ## 5. Format decisions
@@ -439,12 +443,15 @@ fields above 999999999 are rejected instead of being folded into the seconds.
   as a string name with `isCurrentFieldId()` set.
 - **BigInteger**: int64/uint64 when it fits, otherwise `IllegalArgumentException` (there is no
   bigger MessagePack integer). **BigDecimal**: written as an integer if it has no fraction,
-  else as a double if that is exact, else `IllegalArgumentException`.
+  else as a double if that is exact, else `IllegalArgumentException`. The number of integer
+  digits is checked before converting, so a huge exponent is never expanded.
   `MessagePackMapper.Builder.handleBigIntegerAndBigDecimalAsString()` switches both to strings.
 - **Timestamps**: extension type -1 in the 32-, 64- or 96-bit form, the smallest that fits.
   `TimestampExtensionModule` maps `Instant`.
 - **Other extension types**: `MessagePackExtensionType` (type byte plus payload), with
   `ExtensionTypeCustomDeserializers` for turning a type into a Java object on read.
+- **Raw values**: MessagePack has no unencoded text to embed, so `writeRaw`, `writeRawValue`
+  and `@JsonRawValue` write a string.
 - **Null arguments**: `writeString(null)`, `writeNumber((BigInteger) null)` and the like
   write nil, as Jackson's own generators do.
 - **Duplicate keys**: `STRICT_DUPLICATE_DETECTION` uses Jackson's `DupDetector` for names.

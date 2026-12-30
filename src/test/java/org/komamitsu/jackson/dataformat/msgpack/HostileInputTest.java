@@ -28,6 +28,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.util.Arrays;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -103,6 +104,26 @@ public class HostileInputTest
         byte[] input = {STR32, 0x00, 0x10, 0x00, 0x00, 'a', 'b'};
         try (JsonParser p = parser(input)) {
             assertThrows(UnexpectedEndOfInputException.class, p::nextToken);
+        }
+    }
+
+    // A stream does not reveal how much it holds, so a length within the constraint has to be
+    // believed until the data runs out. Memory must follow the data, not the claim.
+    @Test
+    public void aTruncatedStreamAllocatesForWhatItHoldsNotForWhatItClaims()
+    {
+        // 0x05f00000 is about 99.6 million, just within the default string limit.
+        byte[] str = {STR32, 0x05, (byte) 0xf0, 0, 0, 'a', 'b'};
+        byte[] bin = {BIN32, 0x05, (byte) 0xf0, 0, 0, 'a', 'b'};
+        byte[] ext = {EXT32, 0x05, (byte) 0xf0, 0, 0, 7, 'a', 'b'};
+        com.sun.management.ThreadMXBean threads = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        for (byte[] input : new byte[][] {str, bin, ext}) {
+            long before = threads.getCurrentThreadAllocatedBytes();
+            try (JsonParser p = streamParser(input)) {
+                assertThrows(UnexpectedEndOfInputException.class, p::nextToken);
+            }
+            long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+            assertTrue(allocated < 5_000_000, allocated + " bytes allocated for " + input.length + " bytes of input");
         }
     }
 

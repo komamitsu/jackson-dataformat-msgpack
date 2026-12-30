@@ -24,7 +24,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Instant;
+import java.util.Arrays;
 
 /**
  * Decodes MessagePack values from an {@link InputStream} through a buffer borrowed from
@@ -33,6 +35,11 @@ import java.time.Instant;
  */
 final class MessagePackReader
 {
+    // The most that is allocated on the word of a length header alone. Beyond it, memory is
+    // only committed as fast as the stream delivers data.
+    @VisibleForTesting
+    static final int MAX_UNVERIFIED_ALLOCATION = 256 * 1024;
+
     private final IOContext ioContext;
     private final InputStream in;
     private final boolean readAhead;
@@ -425,10 +432,22 @@ final class MessagePackReader
             case 12: {
                 long nsec = readInt() & 0xffffffffL;
                 long sec = readLong();
-                return Instant.ofEpochSecond(sec, checkedNanos(nsec));
+                return checkedInstant(sec, checkedNanos(nsec));
             }
             default:
                 throw new IOException("Timestamp extension has unexpected length " + header.getLength());
+        }
+    }
+
+    // Only the 96-bit form can hold seconds outside the range of Instant, which reports them
+    // with an unchecked exception that callers do not expect from malformed input.
+    private static Instant checkedInstant(long sec, long nsec) throws IOException
+    {
+        try {
+            return Instant.ofEpochSecond(sec, nsec);
+        }
+        catch (DateTimeException e) {
+            throw new IOException("Timestamp seconds out of range: " + sec, e);
         }
     }
 
@@ -441,38 +460,43 @@ final class MessagePackReader
         return nsec;
     }
 
+    /**
+     * Reads a payload of a declared length. The length is only a claim, and a hostile input can
+     * claim far more than it sends, so a large array is allocated only once the data is known to
+     * be there: it is already buffered, or the stream reports it as available. Otherwise the
+     * array starts at {@link #MAX_UNVERIFIED_ALLOCATION} and doubles each time it fills up.
+     */
     byte[] readPayload(int len) throws IOException
     {
-        if (in == null && len > end - pos) {
-            // An array source cannot deliver more than it holds; fail before allocating
-            // for a declared length that a hostile input may have inflated.
-            throw eof();
-        }
-        byte[] result = new byte[len];
-        int copied = Math.min(len, end - pos);
-        System.arraycopy(buf, pos, result, 0, copied);
-        pos += copied;
-        int remaining = len - copied;
-        if (remaining == 0) {
+        int buffered = end - pos;
+        if (len <= buffered) {
+            byte[] result = Arrays.copyOfRange(buf, pos, pos + len);
+            pos += len;
             return result;
         }
         if (in == null) {
             throw eof();
         }
+        int unverified = Math.max(buffered, MAX_UNVERIFIED_ALLOCATION);
+        boolean allocateInFull = len <= unverified || in.available() >= len - buffered;
+        byte[] result = new byte[allocateInFull ? len : unverified];
+        System.arraycopy(buf, pos, result, 0, buffered);
         // The buffer is drained; read the rest straight into the result.
-        posBase += pos;
+        posBase += end;
         pos = 0;
         end = 0;
-        int off = copied;
-        while (remaining > 0) {
-            int n = in.read(result, off, remaining);
+        int filled = buffered;
+        while (filled < len) {
+            if (filled == result.length) {
+                result = Arrays.copyOf(result, (int) Math.min(len, 2L * filled));
+            }
+            int n = in.read(result, filled, result.length - filled);
             if (n < 0) {
                 throw eof();
             }
-            off += n;
-            remaining -= n;
+            filled += n;
         }
-        posBase += len - copied;
+        posBase += len - buffered;
         return result;
     }
 

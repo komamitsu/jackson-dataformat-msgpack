@@ -60,7 +60,8 @@ public class MessagePackReaderTest
         return out.toByteArray();
     }
 
-    // A stream that hands out one byte at a time, to exercise every refill path.
+    // A stream that hands out one byte at a time and does not tell how much is left, to
+    // exercise every refill path.
     private static InputStream trickle(byte[] data)
     {
         return new ByteArrayInputStream(data) {
@@ -68,6 +69,12 @@ public class MessagePackReaderTest
             public int read(byte[] b, int off, int len)
             {
                 return super.read(b, off, Math.min(len, 1));
+            }
+
+            @Override
+            public int available()
+            {
+                return 0;
             }
         };
     }
@@ -374,6 +381,34 @@ public class MessagePackReaderTest
             assertEquals(4 + payload.length, r.getTotalReadBytes());
             assertEquals(8, r.unpackLong());
         });
+    }
+
+    // The array for a large payload grows as the data arrives, unless the stream reports all of
+    // it as available. The sources cover both, and the sizes sit around the first allocation
+    // and the points where the array is doubled.
+    @Test
+    public void largePayloadsSurviveTheGrowingArray() throws IOException
+    {
+        int first = MessagePackReader.MAX_UNVERIFIED_ALLOCATION;
+        for (int len : new int[] {first - 1, first, first + 1, 2 * first, 2 * first + 1, 5 * first}) {
+            byte[] payload = new byte[len];
+            for (int i = 0; i < len; i++) {
+                payload[i] = (byte) (i * 31 + (i >>> 8));
+            }
+            byte[] data = pack(p -> p.packBinaryHeader(len).writePayload(payload).packInt(7));
+            forEachSource(data, r -> {
+                assertArrayEquals(payload, r.readPayload(r.unpackBinaryHeader()));
+                assertEquals(data.length - 1, r.getTotalReadBytes());
+                assertEquals(7, r.unpackLong());
+            });
+
+            byte[] truncated = Arrays.copyOf(data, data.length - 2);
+            for (Function<byte[], MessagePackReader> source : SOURCES) {
+                MessagePackReader reader = source.apply(truncated);
+                int declared = reader.unpackBinaryHeader();
+                assertThrows(EOFException.class, () -> reader.readPayload(declared));
+            }
+        }
     }
 
     @Test

@@ -43,6 +43,9 @@ import java.util.Objects;
 public class MessagePackGenerator
         extends GeneratorBase
 {
+    // 2^64-1, the largest MessagePack integer, has 20 digits.
+    private static final int MAX_INTEGER_DIGITS = 20;
+
     private final MessagePackWriter writer;
     private final OutputStream output;
     private final boolean supportIntegerKeys;
@@ -164,14 +167,23 @@ public class MessagePackGenerator
     // an unrepresentable value leaves no trace.
     private static Number representable(BigDecimal decimal)
     {
-        try {
-            BigInteger integer = decimal.toBigIntegerExact();
-            if (MessagePackWriter.fitsInteger(integer)) {
-                return integer;
-            }
+        if (decimal.signum() == 0) {
+            return BigInteger.ZERO;
         }
-        catch (ArithmeticException notIntegral) {
-            // Falls through to the double check.
+        // Number of digits before the decimal point (zero or less if the magnitude is below 1).
+        // Checking it first is cheap, while toBigIntegerExact() would write out every digit:
+        // 300 million of them for 1E+300000000.
+        long integerDigits = (long) decimal.precision() - decimal.scale();
+        if (integerDigits > 0 && integerDigits <= MAX_INTEGER_DIGITS) {
+            try {
+                BigInteger integer = decimal.toBigIntegerExact();
+                if (MessagePackWriter.fitsInteger(integer)) {
+                    return integer;
+                }
+            }
+            catch (ArithmeticException notIntegral) {
+                // Falls through to the double check.
+            }
         }
         double doubleValue = decimal.doubleValue();
         if (Double.isInfinite(doubleValue) || decimal.compareTo(BigDecimal.valueOf(doubleValue)) != 0) {
@@ -356,6 +368,33 @@ public class MessagePackGenerator
     public JsonGenerator writeRaw(char c) throws JacksonException
     {
         return writeString(String.valueOf(c));
+    }
+
+    // MessagePack has no way to embed unencoded text, so writeRaw() already writes a complete
+    // string value. The inherited writeRawValue() methods count a value and then call
+    // writeRaw(), which would count it again, so they are replaced rather than reused.
+    @Override
+    public JsonGenerator writeRawValue(String text) throws JacksonException
+    {
+        return writeRaw(text);
+    }
+
+    @Override
+    public JsonGenerator writeRawValue(String text, int offset, int len) throws JacksonException
+    {
+        return writeRaw(text, offset, len);
+    }
+
+    @Override
+    public JsonGenerator writeRawValue(char[] text, int offset, int len) throws JacksonException
+    {
+        return writeRaw(text, offset, len);
+    }
+
+    @Override
+    public JsonGenerator writeRawValue(SerializableString text) throws JacksonException
+    {
+        return writeRaw(text);
     }
 
     @Override
