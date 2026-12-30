@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.Arrays;
 
@@ -431,10 +432,22 @@ final class MessagePackReader
             case 12: {
                 long nsec = readInt() & 0xffffffffL;
                 long sec = readLong();
-                return Instant.ofEpochSecond(sec, checkedNanos(nsec));
+                return checkedInstant(sec, checkedNanos(nsec));
             }
             default:
                 throw new IOException("Timestamp extension has unexpected length " + header.getLength());
+        }
+    }
+
+    // Only the 96-bit form can hold seconds outside the range of Instant, which reports them
+    // with an unchecked exception that callers do not expect from malformed input.
+    private static Instant checkedInstant(long sec, long nsec) throws IOException
+    {
+        try {
+            return Instant.ofEpochSecond(sec, nsec);
+        }
+        catch (DateTimeException e) {
+            throw new IOException("Timestamp seconds out of range: " + sec, e);
         }
     }
 

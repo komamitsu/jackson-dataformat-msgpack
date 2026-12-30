@@ -430,7 +430,8 @@ short input cannot claim more memory than that; a declared
 container count is never used to pre-size anything (a 5-byte input can claim 2^31 elements);
 the reserved format byte 0xc1 and any format in the wrong position (a container as a key)
 are reported as `StreamReadException`, never as an unchecked exception. Timestamp nanosecond
-fields above 999999999 are rejected instead of being folded into the seconds.
+fields above 999999999 are rejected instead of being folded into the seconds, and so are
+seconds beyond the range of `Instant`.
 `HostileInputTest` pins these.
 
 ## 5. Format decisions
