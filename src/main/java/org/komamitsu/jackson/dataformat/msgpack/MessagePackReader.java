@@ -461,11 +461,10 @@ final class MessagePackReader
     }
 
     /**
-     * Reads a payload of a declared length. The length may come from a hostile input, so it is
-     * never trusted with a large allocation. An array source is checked against what it holds.
-     * A stream gets the full size at once only if it reports that much as available, as one
-     * over memory or a file does. Otherwise the result starts at
-     * {@link #MAX_UNVERIFIED_ALLOCATION} and doubles each time the data received has filled it.
+     * Reads a payload of a declared length. The length is only a claim, and a hostile input can
+     * claim far more than it sends, so a large array is allocated only once the data is known to
+     * be there: it is already buffered, or the stream reports it as available. Otherwise the
+     * array starts at {@link #MAX_UNVERIFIED_ALLOCATION} and doubles each time it fills up.
      */
     byte[] readPayload(int len) throws IOException
     {
