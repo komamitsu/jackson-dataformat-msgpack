@@ -170,9 +170,9 @@ public class MessagePackGenerator
         if (decimal.signum() == 0) {
             return BigInteger.ZERO;
         }
-        // Digits before the decimal point; zero or less for a magnitude below 1. Checked first
-        // because toBigIntegerExact() works with all digits the exponent stands for, and a value
-        // as short as 1E+300000000 stands for 300 million of them.
+        // Number of digits before the decimal point (zero or less if the magnitude is below 1).
+        // Checking it first is cheap, while toBigIntegerExact() would write out every digit:
+        // 300 million of them for 1E+300000000.
         long integerDigits = (long) decimal.precision() - decimal.scale();
         if (integerDigits > 0 && integerDigits <= MAX_INTEGER_DIGITS) {
             try {
