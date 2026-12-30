@@ -43,6 +43,9 @@ import java.util.Objects;
 public class MessagePackGenerator
         extends GeneratorBase
 {
+    // 2^64-1, the largest MessagePack integer, has 20 digits.
+    private static final int MAX_INTEGER_DIGITS = 20;
+
     private final MessagePackWriter writer;
     private final OutputStream output;
     private final boolean supportIntegerKeys;
@@ -164,14 +167,23 @@ public class MessagePackGenerator
     // an unrepresentable value leaves no trace.
     private static Number representable(BigDecimal decimal)
     {
-        try {
-            BigInteger integer = decimal.toBigIntegerExact();
-            if (MessagePackWriter.fitsInteger(integer)) {
-                return integer;
-            }
+        if (decimal.signum() == 0) {
+            return BigInteger.ZERO;
         }
-        catch (ArithmeticException notIntegral) {
-            // Falls through to the double check.
+        // Digits before the decimal point; zero or less for a magnitude below 1. Checked first
+        // because toBigIntegerExact() works with all digits the exponent stands for, and a value
+        // as short as 1E+300000000 stands for 300 million of them.
+        long integerDigits = (long) decimal.precision() - decimal.scale();
+        if (integerDigits > 0 && integerDigits <= MAX_INTEGER_DIGITS) {
+            try {
+                BigInteger integer = decimal.toBigIntegerExact();
+                if (MessagePackWriter.fitsInteger(integer)) {
+                    return integer;
+                }
+            }
+            catch (ArithmeticException notIntegral) {
+                // Falls through to the double check.
+            }
         }
         double doubleValue = decimal.doubleValue();
         if (Double.isInfinite(doubleValue) || decimal.compareTo(BigDecimal.valueOf(doubleValue)) != 0) {

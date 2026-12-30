@@ -439,7 +439,8 @@ fields above 999999999 are rejected instead of being folded into the seconds.
   as a string name with `isCurrentFieldId()` set.
 - **BigInteger**: int64/uint64 when it fits, otherwise `IllegalArgumentException` (there is no
   bigger MessagePack integer). **BigDecimal**: written as an integer if it has no fraction,
-  else as a double if that is exact, else `IllegalArgumentException`.
+  else as a double if that is exact, else `IllegalArgumentException`. The number of integer
+  digits is checked before converting, so a huge exponent is never expanded.
   `MessagePackMapper.Builder.handleBigIntegerAndBigDecimalAsString()` switches both to strings.
 - **Timestamps**: extension type -1 in the 32-, 64- or 96-bit form, the smallest that fits.
   `TimestampExtensionModule` maps `Instant`.
