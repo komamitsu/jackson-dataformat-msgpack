@@ -23,14 +23,14 @@ How it works inside is described in [docs/DESIGN.md](docs/DESIGN.md).
 <dependency>
   <groupId>org.komamitsu</groupId>
   <artifactId>jackson-dataformat-msgpack</artifactId>
-  <version>3.0.0</version>
+  <version>3.0.1</version>
 </dependency>
 ```
 
 ### Sbt
 
 ```scala
-libraryDependencies += "org.komamitsu" % "jackson-dataformat-msgpack" % "3.0.0"
+libraryDependencies += "org.komamitsu" % "jackson-dataformat-msgpack" % "3.0.1"
 ```
 
 ### Gradle
@@ -41,7 +41,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'org.komamitsu:jackson-dataformat-msgpack:3.0.0'
+    implementation 'org.komamitsu:jackson-dataformat-msgpack:3.0.1'
 }
 ```
 
