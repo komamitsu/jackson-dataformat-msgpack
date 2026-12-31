@@ -39,3 +39,33 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Memory growth under sustained load
         run: ./gradlew soakTest -Psoak.seconds=120
+
+  # Runs only when every job above has passed, so it needs no branch protection to wait for
+  # them. A new CI job has to be added to "needs" to be waited for as well.
+  merge-dependabot:
+    name: Merge minor and patch updates
+    needs: [build, soak]
+    # The metadata action verifies only the first commit, so there must be no other.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.commits == 1
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # Fails if the commit is not signed and authored by Dependabot. For a group, the update
+      # type is the highest one in it.
+      - uses: dependabot/fetch-metadata@v3
+        id: metadata
+      - name: Merge
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        # Refuses to merge if the branch has moved since the tested commit.
+        run: gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
