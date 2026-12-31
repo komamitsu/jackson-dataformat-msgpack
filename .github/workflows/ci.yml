@@ -45,14 +45,18 @@ jobs:
   merge-dependabot:
     name: Merge minor and patch updates
     needs: [build, soak]
-    if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+    # The metadata action verifies only the first commit, so there must be no other.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.commits == 1
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
-      # Fails if the pull request has commits that are not from Dependabot. For a group, the
-      # update type is the highest one in it.
+      # Fails if the commit is not signed and authored by Dependabot. For a group, the update
+      # type is the highest one in it.
       - uses: dependabot/fetch-metadata@v3
         id: metadata
       - name: Merge
